@@ -13,8 +13,9 @@ const server=http.createServer(async(req,res)=>{
   const send=(status,data)=>{res.writeHead(status);res.end(JSON.stringify(data));};
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization');return send(204,null);}
   if(req.method!=='GET')return send(405,{error:'method'});
-  if(req.url==='/health')return send(200,{service:'protocol002-command',version:'0.7.5.1',status:'online',ratingEnabled:false,matchAuthority:false});
-  if(req.url!=='/v1/session')return send(404,{error:'not_found'});
+  const path=new URL(req.url,'http://localhost').pathname;
+  if(path==='/'||path==='/health')return send(200,{service:'protocol002-command',version:'0.7.5.1a',status:'online',ratingEnabled:false,matchAuthority:false});
+  if(path!=='/v1/session')return send(404,{error:'not_found'});
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
   if(!token)return send(401,{error:'authentication_required'});
   try{const user=await auth.verifyIdToken(token,true);if(user.firebase?.sign_in_provider==='anonymous')return send(403,{error:'registered_account_required'});return send(200,{authenticated:true,ratingEnabled:false,matchAuthority:false});}
