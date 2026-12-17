@@ -12,3 +12,6 @@ POST /v1/match with authenticated token and {action:'status'|'move',matchId,move
 
 ## v0.7.5.3c
 Authenticated GET /v1/leaderboard returns sanitized top 100 and caller position from experimental award ledgers. Search is client-side within top 100. No official rating enabled. Reads entire experimental rating collection; suitable for small test population only. No Firebase rules changes.
+
+## v0.7.5.4 SENTINEL
+Strict request envelopes, per-account and socket-address in-memory limits, structured console audit logs, first move wins, three missed rounds cause elimination, 60-round cancellation without awards. No permanent bans. Socket addresses may be shared behind proxies; limits need live tuning. Recovery and multiplayer not yet live-tested. Official rating remains disabled.
