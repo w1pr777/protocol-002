@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMatch,validateMove,resolveRound} from './engine.mjs';
+const roster={a:'A',b:'B',c:'C',d:'D'};
+const initial=()=>createMatch(roster,'test',0);
+const landed=()=>resolveRound(initial(),Object.fromEntries(Object.keys(roster).map(id=>[id,{round:1,actions:['land:12']}])),1,()=>0);
+test('waits for players before deadline',()=>assert.equal(resolveRound(initial(),{},1),null));
+test('rejects invalid sector and stale round',()=>{assert.equal(validateMove(initial(),'a',{round:1,actions:['land:25']}),false);assert.equal(validateMove(initial(),'a',{round:0,actions:['land:12']}),false)});
+test('landing does not mutate input',()=>{const s=initial();const n=resolveRound(s,{},30000);assert.equal(n.phase,'battle');assert.equal(s.phase,'landing');assert.equal(n.round,2)});
+test('weapon damage and ammunition',()=>{const n=resolveRound(landed(),{a:{round:2,actions:['loot','attack:b']}},40000,()=>0);assert.equal(n.players.b.hp,75);assert.equal(n.players.a.ammo,5)});
+test('surrender ends match',()=>{const n=resolveRound(landed(),Object.fromEntries(['a','b','c'].map(id=>[id,{round:2,actions:['give']}])),40000);assert.equal(n.phase,'done');assert.equal(n.players.d.hp,100)});
