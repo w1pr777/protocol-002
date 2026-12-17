@@ -3,6 +3,7 @@ import {initializeApp, applicationDefault} from 'firebase-admin/app';
 import {getDatabase} from 'firebase-admin/database';
 import {getAuth} from 'firebase-admin/auth';
 import {createLobby} from './lobby.mjs';
+import {awards,applyAward} from './rating.mjs';
 const lobby=createLobby();
 
 const projectId='protocol-002-cfae1';
@@ -11,8 +12,9 @@ const app=initializeApp({credential:applicationDefault(),projectId,databaseURL:'
 const auth=getAuth(app);
 const store=getDatabase(app).ref('serverArenaPrivate/v1');
 await store.once('value').then(s=>lobby.restore(s.val()));
+const ratings=getDatabase(app).ref('serverRatingPrivate/experimental01');
 let chain=Promise.resolve(),last=JSON.stringify(lobby.snapshot());
-function serialized(fn){const job=chain.then(async()=>{const result=fn();const snap=lobby.snapshot(),json=JSON.stringify(snap);if(json!==last){await store.set(snap);last=json;}return result;});chain=job.catch(()=>{});return job;}
+function serialized(fn){const job=chain.then(async()=>{const result=fn();const snap=lobby.snapshot(),json=JSON.stringify(snap);if(json!==last){await store.set(snap);last=json;}if(process.env.EXPERIMENTAL_RATING==='true'){for(const [key,m] of snap.matches){if(m.state.phase!=='done'||m.ratingSettled)continue;for(const a of awards(m.state))await ratings.child(a.uid).transaction(p=>applyAward(p,key,a));m.ratingSettled=true;}const settled=lobby.snapshot(),encoded=JSON.stringify(settled);if(encoded!==last){await store.set(settled);last=encoded;}}return result;});chain=job.catch(()=>{});return job;}
 setInterval(()=>serialized(()=>lobby.advance()).catch(e=>console.error('Arena persistence failed',e.code||'error')),1000).unref();
 const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -23,16 +25,18 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.3a',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.3b',experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  const rating=path==='/v1/rating'&&req.method==='GET';
   const session=path==='/v1/session'&&req.method==='GET';
   const action=path==='/v1/lobby'&&req.method==='POST';
   const match=path==='/v1/match'&&req.method==='POST';
-  if(!session&&!action&&!match)return send(404,{error:'not_found'});
+  if(!rating&&!session&&!action&&!match)return send(404,{error:'not_found'});
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
   if(!token)return send(401,{error:'authentication_required'});
   let user;
   try{user=await auth.verifyIdToken(token,true);}catch(e){return send(401,{error:'authentication_failed'});}
   if(user.firebase?.sign_in_provider==='anonymous')return send(403,{error:'registered_account_required'});
+  if(rating){try{const p=(await ratings.child(user.uid).once('value')).val()||{rp:1000,xp:0,history:{}};return send(200,{experimental:true,rp:p.rp,xp:p.xp,history:Object.entries(p.history||{}).slice(-10).map(([matchId,a])=>({matchId,...a}))});}catch(e){return send(503,{error:'rating_unavailable'});}}
   if(session)return send(200,{authenticated:true,ratingEnabled:false,matchAuthority:false});
   try{
    let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){return send(413,{error:'body_too_large'});}chunks.push(chunk);}
