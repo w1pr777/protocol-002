@@ -3,3 +3,6 @@ Node.js 22 service. Run npm install and npm start from server/. Deploy to a Node
 
 ## v0.7.5.2 engine milestone
 `engine.mjs` contains pure match creation, move validation and round resolution. `npm test` runs regression tests. Not yet wired to HTTP, matchmaking or Firebase; live authority and rating remain disabled. No database rules changes.
+
+## Experimental lobby API
+POST /v1/lobby with Firebase Bearer token and JSON {action: join|status|ready|leave, nick: string for join}. Poll status at least every 10 seconds. Queue and created match states are in process memory, lost on restart; assignments expire after one hour. No match action endpoint or client integration yet. Rating and match authority remain disabled. No Firebase rules changes.
