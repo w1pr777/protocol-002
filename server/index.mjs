@@ -6,7 +6,7 @@ import {createLobby} from './lobby.mjs';
 import {awards,applyAward,leaderboard} from './rating.mjs';
 import {createSentinel,validEnvelope} from './sentinel.mjs';
 const lobby=createLobby();
-const sentinel=createSentinel(),edge=createSentinel({limit:300});
+const sentinel=createSentinel(),edge=createSentinel({limit:1200});
 function audit(uid,code){console.warn(JSON.stringify({system:'SENTINEL',uid,code,at:Date.now()}));}
 
 const projectId='protocol-002-cfae1';
@@ -18,7 +18,7 @@ await store.once('value').then(s=>lobby.restore(s.val()));
 const ratings=getDatabase(app).ref('serverRatingPrivate/experimental01');
 let chain=Promise.resolve(),last=JSON.stringify(lobby.snapshot());
 function serialized(fn){const job=chain.then(async()=>{const result=fn();const snap=lobby.snapshot(),json=JSON.stringify(snap);if(json!==last){await store.set(snap);last=json;}if(process.env.EXPERIMENTAL_RATING==='true'){for(const [key,m] of snap.matches){if(m.state.phase!=='done'||m.ratingSettled)continue;for(const a of awards(m.state))await ratings.child(a.uid).transaction(p=>applyAward(p,key,a));m.ratingSettled=true;}const settled=lobby.snapshot(),encoded=JSON.stringify(settled);if(encoded!==last){await store.set(settled);last=encoded;}}return result;});chain=job.catch(()=>{});return job;}
-setInterval(()=>serialized(()=>lobby.advance()).catch(e=>console.error('Arena persistence failed',e.code||'error')),1000).unref();
+let ticking=false;setInterval(()=>{if(ticking)return;ticking=true;serialized(()=>lobby.advance()).catch(e=>console.error('Arena persistence failed',e.code||'error')).finally(()=>{ticking=false})},1000).unref();
 const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -28,7 +28,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.9.2.3',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.9.9',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
   const board=path==='/v1/leaderboard'&&req.method==='GET';
   const rating=path==='/v1/rating'&&req.method==='GET';
   const session=path==='/v1/session'&&req.method==='GET';
