@@ -1,13 +1,19 @@
 import http from 'node:http';
 import {initializeApp, applicationDefault} from 'firebase-admin/app';
+import {getDatabase} from 'firebase-admin/database';
 import {getAuth} from 'firebase-admin/auth';
 import {createLobby} from './lobby.mjs';
 const lobby=createLobby();
-setInterval(()=>lobby.advance(),1000).unref();
+
 const projectId='protocol-002-cfae1';
 const origin='https://w1pr777.github.io';
-const app=initializeApp({credential:applicationDefault(),projectId});
+const app=initializeApp({credential:applicationDefault(),projectId,databaseURL:'https://protocol-002-cfae1-default-rtdb.europe-west1.firebasedatabase.app/'});
 const auth=getAuth(app);
+const store=getDatabase(app).ref('serverArenaPrivate/v1');
+await store.once('value').then(s=>lobby.restore(s.val()));
+let chain=Promise.resolve(),last=JSON.stringify(lobby.snapshot());
+function serialized(fn){const job=chain.then(async()=>{const result=fn();const snap=lobby.snapshot(),json=JSON.stringify(snap);if(json!==last){await store.set(snap);last=json;}return result;});chain=job.catch(()=>{});return job;}
+setInterval(()=>serialized(()=>lobby.advance()).catch(e=>console.error('Arena persistence failed',e.code||'error')),1000).unref();
 const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
@@ -17,7 +23,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.2',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.3a',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
   const session=path==='/v1/session'&&req.method==='GET';
   const action=path==='/v1/lobby'&&req.method==='POST';
   const match=path==='/v1/match'&&req.method==='POST';
@@ -31,9 +37,9 @@ const server=http.createServer(async(req,res)=>{
   try{
    let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){return send(413,{error:'body_too_large'});}chunks.push(chunk);}
    const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-   if(match){if(typeof body?.matchId!=='string'||!['status','move'].includes(body.action)||body.action==='move'&&!body.move)return send(400,{error:'invalid_request'});return send(200,lobby.match(user.uid,body.matchId,body.action==='move'?body.move:undefined));}
+   if(match){if(typeof body?.matchId!=='string'||!['status','move'].includes(body.action)||body.action==='move'&&!body.move)return send(400,{error:'invalid_request'});return send(200,await serialized(()=>lobby.match(user.uid,body.matchId,body.action==='move'?body.move:undefined)));}
    if(!['join','status','ready','leave'].includes(body?.action))return send(400,{error:'invalid_action'});
-   return send(200,lobby.command(user.uid,body.action,body.nick));
+   return send(200,await serialized(()=>lobby.command(user.uid,body.action,body.nick)));
   }catch(e){return send(400,{error:['invalid_nick','queue_busy','not_ready_phase','not_in_queue','match_not_found','invalid_move'].includes(e.message)?e.message:'invalid_request'});}
 });
 server.requestTimeout=10000;
