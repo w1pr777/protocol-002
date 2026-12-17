@@ -140,7 +140,7 @@ function inventoryAction(p,a,rng,L,ps){
  else if(a==='ammo'){if(used(p)>=capacity(p))L.push(p.name+': рюкзак заполнен');else stash(p,'reserve')}
  else if(a==='reload'){if(p.gun&&p.gun!=='Нож'&&p.reserve>0&&p.ammo<arsenal[p.gun].a*2){p.reserve--;p.ammo=Math.min(arsenal[p.gun].a*2,p.ammo+arsenal[p.gun].a)}}
  else if(a==='bag'){p.bag=Math.max(p.bag||0,1+Math.min(2,Math.floor(rng()*3)))}
- else if(a==='armor'){let tier=p.pos===6?2:1+Math.min(2,Math.floor(rng()*3));p.armorTier=Math.max(p.armorTier||0,tier);p.armor=Math.max(p.armor,[0,30,60,100][tier])}
+ else if(a==='armor'){let tier=p.pos===6?2:1+Math.min(2,Math.floor(rng()*3));if(tier>(p.armorTier||0)){p.armorTier=tier;p.armor=[0,30,60,100][tier]}}
  else if(a==='med'){if(used(p)>=capacity(p)){L.push(p.name+': рюкзак заполнен');return true}let x=rng();stash(p,x<.4?'bandage':x<.8?'med':x<.9?'bigmed':'drink',p.pos===3?2:1)}
  else if(['heal','bandage','bigmed','drink'].includes(a)){let k=a==='heal'?'med':a;if(p[k]>0){p[k]--;if(k==='drink')p.en=Math.min(100,p.en+40);else p.hp=Math.min(100,p.hp+({med:35,bandage:15,bigmed:60}[k]));}}
  else if(a==='knife'){p.knifeActive=!p.knifeActive}
