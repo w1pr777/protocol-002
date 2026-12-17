@@ -12,7 +12,7 @@ export function validateMove(state,id,move){
  if(!Object.hasOwn(state.players,id)||state.players[id].hp<=0||!['landing','battle'].includes(state.phase)||move?.round!==state.round||!Array.isArray(move.actions))return false;
  const a=move.actions;if(a.length===1&&a[0]==='give')return true;
  if(state.phase==='landing')return a.length===1&&typeof a[0]==='string'&&/^land:(?:[0-9]|1[0-9]|2[0-4])$/.test(a[0]);
- return a.length===2&&a.every(x=>typeof x==='string'&&(['skip','loot','swap','armor','med','cover','attack','ambush','rest','heal'].includes(x)||/^go:(?:[0-9]|1[0-9]|2[0-4])$/.test(x)||x.startsWith('attack:')&&x.slice(7)!==id&&Object.hasOwn(state.players,x.slice(7))));
+ return a.length===2&&a.every(x=>typeof x==='string'&&(['skip','loot','swap','armor','med','cover','attack','ambush','rest','heal'].includes(x)||/^go:(?:[0-9]|1[0-9]|2[0-4])$/.test(x)||x.startsWith('attack:')&&x.slice(7)!==id&&Object.hasOwn(state.players,x.slice(7))&&state.players[x.slice(7)].hp>0&&state.players[x.slice(7)].pos===state.players[id].pos));
 }
 export function resolveRound(state,input,now=Date.now(),rng=Math.random){
  if(!['landing','battle'].includes(state.phase))return null;
