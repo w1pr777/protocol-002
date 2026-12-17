@@ -10,7 +10,7 @@ const sentinel=createSentinel(),edge=createSentinel({limit:1200});
 function audit(uid,code){console.warn(JSON.stringify({system:'SENTINEL',uid,code,at:Date.now()}));}
 
 const projectId='protocol-002-cfae1';
-const origin='https://w1pr777.github.io';
+const origins=new Set(['https://w1pr777.github.io','https://play.protocol002.ru']);
 const app=initializeApp({credential:applicationDefault(),projectId,databaseURL:'https://protocol-002-cfae1-default-rtdb.europe-west1.firebasedatabase.app/'});
 const auth=getAuth(app);
 const store=getDatabase(app).ref('serverArenaPrivate/v1');
@@ -23,9 +23,9 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   res.setHeader('Content-Type','application/json; charset=utf-8');
   res.setHeader('Vary','Origin');
-  if(req.headers.origin===origin)res.setHeader('Access-Control-Allow-Origin',origin);
+  if(origins.has(req.headers.origin))res.setHeader('Access-Control-Allow-Origin',req.headers.origin);
   const send=(status,data)=>{res.writeHead(status);res.end(JSON.stringify(data));};
-  if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
+  if(req.method==='OPTIONS'){if(!origins.has(req.headers.origin))return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
   if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'1.0.0',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
@@ -36,7 +36,7 @@ const server=http.createServer(async(req,res)=>{
   const match=path==='/v1/match'&&req.method==='POST';
   if(!board&&!rating&&!session&&!action&&!match)return send(404,{error:'not_found'});
   if(!edge.allow(req.socket.remoteAddress||'unknown')){res.setHeader('Retry-After','60');return send(429,{error:'rate_limited'});}
-  if(req.headers.origin&&req.headers.origin!==origin)return send(403,{error:'origin'});
+  if(req.headers.origin&&!origins.has(req.headers.origin))return send(403,{error:'origin'});
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
   if(!token)return send(401,{error:'authentication_required'});
   let user;
