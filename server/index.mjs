@@ -5,6 +5,7 @@ import {getAuth} from 'firebase-admin/auth';
 import {createLobby} from './lobby.mjs';
 import {awards,applyAward,leaderboard} from './rating.mjs';
 import {createSentinel,validEnvelope} from './sentinel.mjs';
+import {createChessService} from './chess.mjs';
 const lobby=createLobby();
 const sentinel=createSentinel(),edge=createSentinel({limit:1200});
 function audit(uid,code){console.warn(JSON.stringify({system:'SENTINEL',uid,code,at:Date.now()}));}
@@ -13,6 +14,7 @@ const projectId='protocol-002-cfae1';
 const origins=new Set(['https://w1pr777.github.io','https://play.protocol002.ru']);
 const app=initializeApp({credential:applicationDefault(),projectId,databaseURL:'https://protocol-002-cfae1-default-rtdb.europe-west1.firebasedatabase.app/'});
 const auth=getAuth(app);
+const chess=createChessService(getDatabase(app).ref('serverChessPrivate/v1'));
 const store=getDatabase(app).ref('serverArenaPrivate/v1');
 await store.once('value').then(s=>lobby.restore(s.val()));
 const ratings=getDatabase(app).ref('serverRatingPrivate/experimental01');
@@ -29,12 +31,13 @@ const server=http.createServer(async(req,res)=>{
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
   if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'1.0.0',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  const chessAction=path==='/v1/chess'&&req.method==='POST';
   const board=path==='/v1/leaderboard'&&req.method==='GET';
   const rating=path==='/v1/rating'&&req.method==='GET';
   const session=path==='/v1/session'&&req.method==='GET';
   const action=path==='/v1/lobby'&&req.method==='POST';
   const match=path==='/v1/match'&&req.method==='POST';
-  if(!board&&!rating&&!session&&!action&&!match)return send(404,{error:'not_found'});
+  if(!chessAction&&!board&&!rating&&!session&&!action&&!match)return send(404,{error:'not_found'});
   if(!edge.allow(req.socket.remoteAddress||'unknown')){res.setHeader('Retry-After','60');return send(429,{error:'rate_limited'});}
   if(req.headers.origin&&!origins.has(req.headers.origin))return send(403,{error:'origin'});
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
@@ -49,6 +52,7 @@ const server=http.createServer(async(req,res)=>{
   try{
    let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){return send(413,{error:'body_too_large'});}chunks.push(chunk);}
    const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+   if(chessAction){try{return send(200,await chess(user.uid,body));}catch(e){return send(400,{error:['invalid_action','invalid_time','already_in_game','capacity','invalid_id','not_found','unavailable','forbidden','not_active','not_your_turn','invalid_move','move_limit'].includes(e.message)?e.message:'chess_unavailable'});}}
    if(!validEnvelope(body,match?'match':'lobby')){audit(user.uid,'invalid_envelope');return send(400,{error:'invalid_request'});}
    if(match){if(typeof body?.matchId!=='string'||!['status','move'].includes(body.action)||body.action==='move'&&!body.move)return send(400,{error:'invalid_request'});return send(200,await serialized(()=>lobby.match(user.uid,body.matchId,body.action==='move'?body.move:undefined)));}
    if(!['join','status','ready','leave'].includes(body?.action))return send(400,{error:'invalid_action'});
