@@ -28,7 +28,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.9.9',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'1.0.0',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
   const board=path==='/v1/leaderboard'&&req.method==='GET';
   const rating=path==='/v1/rating'&&req.method==='GET';
   const session=path==='/v1/session'&&req.method==='GET';
@@ -36,6 +36,7 @@ const server=http.createServer(async(req,res)=>{
   const match=path==='/v1/match'&&req.method==='POST';
   if(!board&&!rating&&!session&&!action&&!match)return send(404,{error:'not_found'});
   if(!edge.allow(req.socket.remoteAddress||'unknown')){res.setHeader('Retry-After','60');return send(429,{error:'rate_limited'});}
+  if(req.headers.origin&&req.headers.origin!==origin)return send(403,{error:'origin'});
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
   if(!token)return send(401,{error:'authentication_required'});
   let user;
