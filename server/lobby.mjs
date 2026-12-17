@@ -1,9 +1,10 @@
 import {randomUUID} from 'node:crypto';
-import {createMatch} from './engine.mjs';
+import {createMatch,validateMove,resolveRound} from './engine.mjs';
 export function createLobby({clock=Date.now,id=randomUUID}={}){
  let queue=null;const matches=new Map(),assignments=new Map();
  function advance(now=clock()){
   for(const [key,m] of matches)if(now-m.created>3600000){matches.delete(key);for(const uid of Object.keys(m.state.players))if(assignments.get(uid)===key)assignments.delete(uid);}
+  for(const [key,m] of matches){const next=resolveRound(m.state,m.moves,now);if(next){m.state=next;m.moves={};if(next.phase==='done')for(const uid of Object.keys(next.players))if(assignments.get(uid)===key)assignments.delete(uid);}}
   if(!queue)return;
   for(const [uid,p] of queue.players)if(now-p.seen>20000)queue.players.delete(uid);
   if(!queue.players.size){queue=null;return;}
@@ -15,7 +16,7 @@ export function createLobby({clock=Date.now,id=randomUUID}={}){
    else if(now>=queue.until){for(const [uid,p] of queue.players)if(!p.ready)queue.players.delete(uid);if(!queue.players.size){queue=null;return;}queue.phase='search';queue.until=now+60000;}
   }else if(queue.phase==='launch'){
    if(queue.players.size<4){queue.phase='search';queue.until=now+60000;return;}
-   if(now>=queue.until){const key=id(),state=createMatch(Object.fromEntries([...queue.players].map(([uid,p])=>[uid,p.nick])),key,now);matches.set(key,{state,created:now});for(const uid of queue.players.keys())assignments.set(uid,key);queue=null;}
+   if(now>=queue.until){const key=id(),state=createMatch(Object.fromEntries([...queue.players].map(([uid,p])=>[uid,p.nick])),key,now);matches.set(key,{state,created:now,moves:{}});for(const uid of queue.players.keys())assignments.set(uid,key);queue=null;}
   }
  }
  function view(uid,now){const key=assignments.get(uid);if(key)return {phase:'matched',matchId:key,serverTime:now};if(!queue?.players.has(uid))return {phase:'idle',serverTime:now};return {phase:queue.phase,id:queue.id,until:queue.until,serverTime:now,players:[...queue.players].map(([key,p])=>({nick:p.nick,ready:p.ready,self:key===uid}))};}
@@ -26,5 +27,6 @@ export function createLobby({clock=Date.now,id=randomUUID}={}){
   else if(action==='ready')throw Error('not_in_queue');
   advance(now);return view(uid,now);
  }
- return {command,advance,getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
+ function match(uid,key,move){const now=clock();advance(now);const m=matches.get(key);if(!m||!Object.hasOwn(m.state.players,uid))throw Error('match_not_found');if(move!==undefined){if(!validateMove(m.state,uid,move))throw Error('invalid_move');if(!Object.hasOwn(m.moves,uid))m.moves[uid]=move;advance(now);}return {state:m.state,sent:m.moves[uid]?.round||0,serverTime:now};}
+ return {command,advance,match,getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
 }
