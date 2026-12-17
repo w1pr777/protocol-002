@@ -9,3 +9,6 @@ POST /v1/lobby with Firebase Bearer token and JSON {action: join|status|ready|le
 
 ## v0.7.5.2 integration
 POST /v1/match with authenticated token and {action:'status'|'move',matchId,move:{round,actions}}. Server resolves rounds on deadline or all living players submitting. Browser polls every two seconds. Full match state is currently visible to participants; no anti-cheat confidentiality yet. Matches remain volatile, no XP or RP awarded. Earlier notes about missing client integration are superseded. No Firebase rules changes.
+
+## v0.7.5.3c
+Authenticated GET /v1/leaderboard returns sanitized top 100 and caller position from experimental award ledgers. Search is client-side within top 100. No official rating enabled. Reads entire experimental rating collection; suitable for small test population only. No Firebase rules changes.
