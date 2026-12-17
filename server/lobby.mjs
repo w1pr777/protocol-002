@@ -1,5 +1,10 @@
 import {randomUUID} from 'node:crypto';
 import {createMatch,validateMove,resolveRound} from './engine.mjs';
+export function visibleState(s,uid){
+ const own=s.players[uid],done=s.phase==='done';
+ const players=Object.fromEntries(Object.entries(s.players).filter(([id,p])=>id===uid||done||s.phase==='battle'&&own.hp>0&&p.hp>0&&p.pos===own.pos).map(([id,p])=>[id,id===uid||done?p:(({ambush,...rest})=>rest)(p)]));
+ return {host:s.host,phase:s.phase,matchId:s.matchId,round:s.round,deadline:s.deadline,players,totalCount:Object.keys(s.players).length,aliveCount:Object.values(s.players).filter(p=>p.hp>0).length,log:s.phase==='landing'?'Выбирайте высадку.':'Раунд обработан сервером.',feed:{[uid]:['РАУНД '+Math.max(1,s.round-1),'Раунд обработан сервером.']},kills:(s.kills||[]).filter(k=>k.by===uid||k.victim===uid).map(k=>({by:k.by,victim:k.victim,cause:k.cause}))};
+}
 export function createLobby({clock=Date.now,id=randomUUID}={}){
  let queue=null;const matches=new Map(),assignments=new Map();
  function advance(now=clock()){
@@ -27,6 +32,6 @@ export function createLobby({clock=Date.now,id=randomUUID}={}){
   else if(action==='ready')throw Error('not_in_queue');
   advance(now);return view(uid,now);
  }
- function match(uid,key,move){const now=clock();advance(now);const m=matches.get(key);if(!m||!Object.hasOwn(m.state.players,uid))throw Error('match_not_found');if(move!==undefined){if(!validateMove(m.state,uid,move))throw Error('invalid_move');if(!Object.hasOwn(m.moves,uid))m.moves[uid]=move;advance(now);}return {state:m.state,sent:m.moves[uid]?.round||0,serverTime:now};}
- return {command,advance,match,getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
+ function match(uid,key,move){const now=clock();advance(now);const m=matches.get(key);if(!m||!Object.hasOwn(m.state.players,uid))throw Error('match_not_found');if(move!==undefined){if(!validateMove(m.state,uid,move))throw Error('invalid_move');if(!Object.hasOwn(m.moves,uid))m.moves[uid]={round:move.round,actions:[...move.actions]};advance(now);}return {state:visibleState(m.state,uid),sent:m.moves[uid]?.round||0,serverTime:now};}
+ return {command,advance,match,snapshot(){return {matches:[...matches],assignments:[...assignments]};},restore(s){for(const [k,v] of s?.matches||[])matches.set(k,v);for(const [k,v] of s?.assignments||[])assignments.set(k,v);},getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
 }
