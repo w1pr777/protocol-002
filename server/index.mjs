@@ -4,7 +4,10 @@ import {getDatabase} from 'firebase-admin/database';
 import {getAuth} from 'firebase-admin/auth';
 import {createLobby} from './lobby.mjs';
 import {awards,applyAward,leaderboard} from './rating.mjs';
+import {createSentinel,validEnvelope} from './sentinel.mjs';
 const lobby=createLobby();
+const sentinel=createSentinel(),edge=createSentinel({limit:300});
+function audit(uid,code){console.warn(JSON.stringify({system:'SENTINEL',uid,code,at:Date.now()}));}
 
 const projectId='protocol-002-cfae1';
 const origin='https://w1pr777.github.io';
@@ -25,28 +28,31 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.3c',experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.4',sentinel:true,experimentalRating:process.env.EXPERIMENTAL_RATING==='true',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
   const board=path==='/v1/leaderboard'&&req.method==='GET';
   const rating=path==='/v1/rating'&&req.method==='GET';
   const session=path==='/v1/session'&&req.method==='GET';
   const action=path==='/v1/lobby'&&req.method==='POST';
   const match=path==='/v1/match'&&req.method==='POST';
   if(!board&&!rating&&!session&&!action&&!match)return send(404,{error:'not_found'});
+  if(!edge.allow(req.socket.remoteAddress||'unknown')){res.setHeader('Retry-After','60');return send(429,{error:'rate_limited'});}
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
   if(!token)return send(401,{error:'authentication_required'});
   let user;
   try{user=await auth.verifyIdToken(token,true);}catch(e){return send(401,{error:'authentication_failed'});}
   if(user.firebase?.sign_in_provider==='anonymous')return send(403,{error:'registered_account_required'});
+  if(!sentinel.allow(user.uid)){res.setHeader('Retry-After','60');return send(429,{error:'rate_limited'});}
   if(board){try{return send(200,leaderboard((await ratings.once('value')).val(),user.uid));}catch(e){return send(503,{error:'leaderboard_unavailable'});}}
   if(rating){try{const p=(await ratings.child(user.uid).once('value')).val()||{rp:1000,xp:0,history:{}};return send(200,{experimental:true,rp:p.rp,xp:p.xp,history:Object.entries(p.history||{}).slice(-10).map(([matchId,a])=>({matchId,...a}))});}catch(e){return send(503,{error:'rating_unavailable'});}}
   if(session)return send(200,{authenticated:true,ratingEnabled:false,matchAuthority:false});
   try{
    let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){return send(413,{error:'body_too_large'});}chunks.push(chunk);}
    const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+   if(!validEnvelope(body,match?'match':'lobby')){audit(user.uid,'invalid_envelope');return send(400,{error:'invalid_request'});}
    if(match){if(typeof body?.matchId!=='string'||!['status','move'].includes(body.action)||body.action==='move'&&!body.move)return send(400,{error:'invalid_request'});return send(200,await serialized(()=>lobby.match(user.uid,body.matchId,body.action==='move'?body.move:undefined)));}
    if(!['join','status','ready','leave'].includes(body?.action))return send(400,{error:'invalid_action'});
    return send(200,await serialized(()=>lobby.command(user.uid,body.action,body.nick)));
-  }catch(e){return send(400,{error:['invalid_nick','queue_busy','not_ready_phase','not_in_queue','match_not_found','invalid_move'].includes(e.message)?e.message:'invalid_request'});}
+  }catch(e){if(['invalid_move','move_locked'].includes(e.message))audit(user.uid,e.message);return send(400,{error:['move_locked','invalid_nick','queue_busy','not_ready_phase','not_in_queue','match_not_found','invalid_move'].includes(e.message)?e.message:'invalid_request'});}
 });
 server.requestTimeout=10000;
 server.headersTimeout=10000;
