@@ -6,3 +6,6 @@ Node.js 22 service. Run npm install and npm start from server/. Deploy to a Node
 
 ## Experimental lobby API
 POST /v1/lobby with Firebase Bearer token and JSON {action: join|status|ready|leave, nick: string for join}. Poll status at least every 10 seconds. Queue and created match states are in process memory, lost on restart; assignments expire after one hour. No match action endpoint or client integration yet. Rating and match authority remain disabled. No Firebase rules changes.
+
+## v0.7.5.2 integration
+POST /v1/match with authenticated token and {action:'status'|'move',matchId,move:{round,actions}}. Server resolves rounds on deadline or all living players submitting. Browser polls every two seconds. Full match state is currently visible to participants; no anti-cheat confidentiality yet. Matches remain volatile, no XP or RP awarded. Earlier notes about missing client integration are superseded. No Firebase rules changes.
