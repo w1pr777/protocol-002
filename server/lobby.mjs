@@ -1,0 +1,30 @@
+import {randomUUID} from 'node:crypto';
+import {createMatch} from './engine.mjs';
+export function createLobby({clock=Date.now,id=randomUUID}={}){
+ let queue=null;const matches=new Map(),assignments=new Map();
+ function advance(now=clock()){
+  for(const [key,m] of matches)if(now-m.created>3600000){matches.delete(key);for(const uid of Object.keys(m.state.players))if(assignments.get(uid)===key)assignments.delete(uid);}
+  if(!queue)return;
+  for(const [uid,p] of queue.players)if(now-p.seen>20000)queue.players.delete(uid);
+  if(!queue.players.size){queue=null;return;}
+  if(queue.phase==='search'){
+   if(queue.players.size>=10||now>=queue.until&&queue.players.size>=4){queue.phase='ready';queue.until=now+20000;for(const p of queue.players.values())p.ready=false;}
+   else if(now>=queue.until)queue.until=now+60000;
+  }else if(queue.phase==='ready'){
+   if(queue.players.size>=4&&[...queue.players.values()].every(p=>p.ready)){queue.phase='launch';queue.until=now+5000;}
+   else if(now>=queue.until){for(const [uid,p] of queue.players)if(!p.ready)queue.players.delete(uid);if(!queue.players.size){queue=null;return;}queue.phase='search';queue.until=now+60000;}
+  }else if(queue.phase==='launch'){
+   if(queue.players.size<4){queue.phase='search';queue.until=now+60000;return;}
+   if(now>=queue.until){const key=id(),state=createMatch(Object.fromEntries([...queue.players].map(([uid,p])=>[uid,p.nick])),key,now);matches.set(key,{state,created:now});for(const uid of queue.players.keys())assignments.set(uid,key);queue=null;}
+  }
+ }
+ function view(uid,now){const key=assignments.get(uid);if(key)return {phase:'matched',matchId:key,serverTime:now};if(!queue?.players.has(uid))return {phase:'idle',serverTime:now};return {phase:queue.phase,id:queue.id,until:queue.until,serverTime:now,players:[...queue.players].map(([key,p])=>({nick:p.nick,ready:p.ready,self:key===uid}))};}
+ function command(uid,action,nick){const now=clock();advance(now);
+  if(action==='join'){if(assignments.has(uid))return view(uid,now);if(typeof nick!=='string'||!nick.trim()||nick.trim().length>24)throw Error('invalid_nick');if(!queue)queue={id:id(),phase:'search',until:now+60000,players:new Map()};if(!queue.players.has(uid)){if(queue.phase!=='search'||queue.players.size>=10)throw Error('queue_busy');queue.players.set(uid,{nick:nick.trim(),seen:now,ready:false});}}
+  if(action==='leave'){queue?.players.delete(uid);}
+  else if(queue?.players.has(uid)){const p=queue.players.get(uid);p.seen=now;if(action==='ready'){if(queue.phase!=='ready')throw Error('not_ready_phase');p.ready=true;}}
+  else if(action==='ready')throw Error('not_in_queue');
+  advance(now);return view(uid,now);
+ }
+ return {command,advance,getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
+}
