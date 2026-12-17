@@ -8,8 +8,8 @@ export function visibleState(s,uid){
 export function createLobby({clock=Date.now,id=randomUUID}={}){
  let queue=null;const matches=new Map(),assignments=new Map();
  function advance(now=clock()){
-  for(const [key,m] of matches)if(now-m.created>3600000){matches.delete(key);for(const uid of Object.keys(m.state.players))if(assignments.get(uid)===key)assignments.delete(uid);}
-  for(const [key,m] of matches){const next=resolveRound(m.state,m.moves,now);if(next){m.state=next;m.moves={};if(next.phase==='done')for(const uid of Object.keys(next.players))if(assignments.get(uid)===key)assignments.delete(uid);}}
+  for(const [key,m] of matches)if(now-m.created>3600000&&m.state.phase==='done'){matches.delete(key);for(const uid of Object.keys(m.state.players))if(assignments.get(uid)===key)assignments.delete(uid);}
+  for(const [key,m] of matches){let next=resolveRound(m.state,m.moves,now);if(next){m.missed=m.missed||{};for(const [uid,p] of Object.entries(next.players)){m.missed[uid]=m.moves[uid]?0:(m.missed[uid]||0)+1;if(p.hp>0&&m.missed[uid]>=3){p.hp=0;p.outRound=next.round-1;}}if(next.phase!=='done'&&Object.values(next.players).filter(p=>p.hp>0).length<=1)next.phase='done';if(next.phase!=='done'&&next.round>60){next.phase='done';next.cancelled=true;for(const p of Object.values(next.players))if(p.hp>0){p.hp=0;p.outRound=next.round-1;}}}if(next){m.state=next;m.moves={};if(next.phase==='done')for(const uid of Object.keys(next.players))if(assignments.get(uid)===key)assignments.delete(uid);}}
   if(!queue)return;
   for(const [uid,p] of queue.players)if(now-p.seen>20000)queue.players.delete(uid);
   if(!queue.players.size){queue=null;return;}
@@ -32,6 +32,6 @@ export function createLobby({clock=Date.now,id=randomUUID}={}){
   else if(action==='ready')throw Error('not_in_queue');
   advance(now);return view(uid,now);
  }
- function match(uid,key,move){const now=clock();advance(now);const m=matches.get(key);if(!m||!Object.hasOwn(m.state.players,uid))throw Error('match_not_found');if(move!==undefined){if(!validateMove(m.state,uid,move))throw Error('invalid_move');if(!Object.hasOwn(m.moves,uid))m.moves[uid]={round:move.round,actions:[...move.actions]};advance(now);}return {state:visibleState(m.state,uid),sent:m.moves[uid]?.round||0,serverTime:now};}
- return {command,advance,match,snapshot(){return {matches:[...matches],assignments:[...assignments]};},restore(s){for(const [k,v] of s?.matches||[])matches.set(k,v);for(const [k,v] of s?.assignments||[])assignments.set(k,v);},getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
+ function match(uid,key,move){const now=clock();advance(now);const m=matches.get(key);if(!m||!Object.hasOwn(m.state.players,uid))throw Error('match_not_found');if(move!==undefined){if(move.round<m.state.round)return {state:visibleState(m.state,uid),sent:m.moves[uid]?.round||0,serverTime:now};if(!validateMove(m.state,uid,move))throw Error('invalid_move');if(Object.hasOwn(m.moves,uid)&&JSON.stringify(m.moves[uid].actions)!==JSON.stringify(move.actions))throw Error('move_locked');if(!Object.hasOwn(m.moves,uid))m.moves[uid]={round:move.round,actions:[...move.actions]};advance(now);}return {state:visibleState(m.state,uid),sent:m.moves[uid]?.round||0,serverTime:now};}
+ return {command,advance,match,snapshot(){return {matches:[...matches],assignments:[...assignments]};},restore(s){for(const [k,v] of (s?.matches||[]).filter(Boolean))matches.set(k,v);for(const [k,v] of (s?.assignments||[]).filter(Boolean))assignments.set(k,v);},getMatch(uid,key){const m=matches.get(key);return m&&Object.hasOwn(m.state.players,uid)?m.state:null;}};
 }
