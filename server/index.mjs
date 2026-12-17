@@ -17,10 +17,11 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='OPTIONS'){if(req.headers.origin!==origin)return send(403,{error:'origin'});res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type');return send(204,null);}
   if(!['GET','POST'].includes(req.method))return send(405,{error:'method'});
   const path=new URL(req.url,'http://localhost').pathname;
-  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.2-dev',lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
+  if(req.method==='GET'&&(path==='/'||path==='/health'))return send(200,{service:'protocol002-command',version:'0.7.5.2',experimentalMatches:true,lobbyEnabled:true,status:'online',ratingEnabled:false,matchAuthority:false});
   const session=path==='/v1/session'&&req.method==='GET';
   const action=path==='/v1/lobby'&&req.method==='POST';
-  if(!session&&!action)return send(404,{error:'not_found'});
+  const match=path==='/v1/match'&&req.method==='POST';
+  if(!session&&!action&&!match)return send(404,{error:'not_found'});
   const token=/^Bearer ([^ ]+)$/.exec(req.headers.authorization||'')?.[1];
   if(!token)return send(401,{error:'authentication_required'});
   let user;
@@ -30,9 +31,10 @@ const server=http.createServer(async(req,res)=>{
   try{
    let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>4096){return send(413,{error:'body_too_large'});}chunks.push(chunk);}
    const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+   if(match){if(typeof body?.matchId!=='string'||!['status','move'].includes(body.action)||body.action==='move'&&!body.move)return send(400,{error:'invalid_request'});return send(200,lobby.match(user.uid,body.matchId,body.action==='move'?body.move:undefined));}
    if(!['join','status','ready','leave'].includes(body?.action))return send(400,{error:'invalid_action'});
    return send(200,lobby.command(user.uid,body.action,body.nick));
-  }catch(e){return send(400,{error:['invalid_nick','queue_busy','not_ready_phase','not_in_queue'].includes(e.message)?e.message:'invalid_request'});}
+  }catch(e){return send(400,{error:['invalid_nick','queue_busy','not_ready_phase','not_in_queue','match_not_found','invalid_move'].includes(e.message)?e.message:'invalid_request'});}
 });
 server.requestTimeout=10000;
 server.headersTimeout=10000;
