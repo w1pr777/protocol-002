@@ -7,7 +7,7 @@
 
 <sub>Концептуальный промо-арт, не скриншоты игрового процесса.</sub>
 
-![Alpha](https://img.shields.io/badge/ALPHA-v0.7.4-456987?style=flat-square)
+![Alpha](https://img.shields.io/badge/ALPHA-v0.7.5-456987?style=flat-square)
 ![Multiplayer](https://img.shields.io/badge/MULTIPLAYER-2--10-456987?style=flat-square)
 ![Mobile](https://img.shields.io/badge/PLATFORM-BROWSER-456987?style=flat-square)
 
@@ -90,3 +90,8 @@
 [Играть](https://w1pr777.github.io/protocol-002/) · [Сообщить об ошибке](https://github.com/w1pr777/protocol-002/issues)
 
 </div>
+
+
+### v0.7.5 — Рейтинговый сезон
+
+Сезон 01, стартовый рейтинг 1000 RP, дивизионы, прогресс и глобальная таблица подтверждённых результатов. Начисление RP отключено до появления доверенного сервера. Сетевой тест автоматического лобби отложен.
